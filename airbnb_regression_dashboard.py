@@ -1,12 +1,11 @@
 # /// script
 # requires-python = ">=3.13"
 # dependencies = [
-#     "altair==6.3.0",
-#     "marimo>=0.26.0",
-#     "numpy==2.5.5",
-#     "openpyxl==3.1.5",
-#     "pandas==3.1.2",
-#     "pingouin==0.7.0",
+#     "altair>=6.3.0",
+#     "numpy>=2.5.5",
+#     "openpyxl>=3.1.5",
+#     "pandas>=3.1.2",
+#     "pingouin>=0.7.0",
 # ]
 # ///
 import marimo
@@ -342,7 +341,7 @@ def _(filtered_model_df, mo, np, pd, pg, pruned_m1, pruned_m2, pruned_m3):
         mo.md("### Final model effect sizes (% change in two-night price)"),
         mo.ui.table(effects_df.round({"coef": 4, "pct_change": 2, "pval": 4}), selection=None),
     ])
-    return effects_df, fit_3, pruned_view
+    return fit_3, pruned_view
 
 
 @app.cell
@@ -450,11 +449,12 @@ def _(df_model, final_model, np, pd, pg):
 @app.cell
 def _(
     alt,
-    effects_df,
     final_effects,
     final_model,
+    fit_3,
     mo,
     np,
+    pd,
     regression_1,
     regression_2,
     room_filter,
@@ -475,20 +475,35 @@ def _(
     }
     _steps = {"attr_index_norm": 10, "guest_satisfaction_overall": 10}
 
-    # percent per step
-    _effects = effects_df[effects_df["names"].isin(_labels)].copy()
-    _effects["percent"] = (np.exp(_effects["coef"] * _effects["names"].map(_steps).fillna(1)) - 1) * 100
+    # percent per step, 95% interval
+    _effects = fit_3[fit_3["names"].isin(_labels)].copy()
+    _step = _effects["names"].map(_steps).fillna(1)
+    _effects["percent"] = (np.exp(_effects["coef"] * _step) - 1) * 100
+    _effects["lower"] = (np.exp(_effects["CI2.5"] * _step) - 1) * 100
+    _effects["upper"] = (np.exp(_effects["CI97.5"] * _step) - 1) * 100
     _effects["label"] = _effects["names"].map(_labels) + " (" + _effects["percent"].map("{:+.0f}%".format) + ")"
 
-    _chart = (
-        alt.Chart(_effects)
-        .mark_bar()
-        .encode(
-            x=alt.X("percent:Q", title="Price difference in %"),
-            y=alt.Y("label:N", sort="-x", title=None, axis=alt.Axis(labelLimit=300)),
-            color=alt.when(alt.datum.percent > 0).then(alt.value("#e66101")).otherwise(alt.value("#5e3c99")),
-        )
-        .properties(title=f"Effect on the price · {room_filter.value}", width=420, height=300)
+    _base = alt.Chart(_effects).encode(
+        y=alt.Y("label:N", sort=alt.EncodingSortField("percent", order="descending"), title=None, axis=alt.Axis(labelLimit=300)),
+        color=alt.when(alt.datum.percent > 0).then(alt.value("#e66101")).otherwise(alt.value("#5e3c99")),
+    )
+    _intervals = _base.mark_rule(strokeWidth=2).encode(x=alt.X("lower:Q", title="Price difference in %"), x2="upper:Q")
+    _points = _base.mark_circle(size=70, opacity=1).encode(
+        x="percent:Q",
+        tooltip=[
+            alt.Tooltip("label:N", title="Characteristic"),
+            alt.Tooltip("lower:Q", title="95% interval from", format="+.1f"),
+            alt.Tooltip("upper:Q", title="to", format="+.1f"),
+        ],
+    )
+
+    # zero line
+    _zero = alt.Chart(pd.DataFrame({"zero": [0]})).mark_rule(color="gray").encode(x="zero:Q")
+
+    _chart = (_zero + _intervals + _points).properties(
+        title=alt.Title(f"Effect on the price · {room_filter.value}", subtitle="Dot: estimate · line: 95% confidence interval"),
+        width=420,
+        height=300,
     )
 
     # city range
@@ -538,7 +553,7 @@ def _(
         mo.md(
             f"""
             - **Central location:** an otherwise identical listing within 1 km of the centre costs about **{centre_premium:.0f}%** more than one 5 km or more away.
-            - **Entire homes:** **{entire_centre:.0f}%** of listings within 1 km of the centre, **{entire_outskirts:.0f}%** beyond 5 km. Within the same city, the share falls by about **{-entire_per_km:.1f} percentage points per km**.
+            - **Entire homes** (neither private nor shared room): **{entire_centre:.0f}%** of listings within 1 km of the centre, **{entire_outskirts:.0f}%** beyond 5 km. Within the same city, the share falls by about **{-entire_per_km:.1f} percentage points per km**.
             - **Professional hosts:** hosts with 5+ listings charge about **{final_effects['biz']:.0f}%** more than hosts with one listing. They offer **{biz_centre:.0f}%** of listings within 1 km of the centre, but only **{biz_outskirts:.0f}%** beyond 5 km.
             """
         ),

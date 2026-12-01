@@ -56,7 +56,7 @@ def _(mo):
     header_view = mo.md(
         """
         # Group 6 · Airbnb prices and gentrification in ten European cities
-        **European Commission · Sustainable Cities Unit** · Contributors: Vamja Rajan, Anu Ponna, Niels Löckmann
+        **European Commission · Sustainable Cities Unit** · Contributors: Vamja Rajan, Anu Ponna, Niels
 
         About 51,700 Airbnb offers (weekdays and weekends) in ten cities. A multiple linear regression on the log price
         shows what makes a listing more expensive and whether the prices fit the gentrification debate.
